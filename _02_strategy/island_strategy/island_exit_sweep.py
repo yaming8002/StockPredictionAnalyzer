@@ -14,6 +14,10 @@
 --clean：排除島型母體外的股票（2026-11-17～11-22 是資料異常 346 檔；2026-11-23 起改用 data_anomaly.island_exclude()），
   輸出改到 result/single_island_exit_clean/。
 
+--official（2026-11-28，〈島型反轉〉出場篇）：只跑可成交、不跑持有 40 根，島型母體同 --clean；
+  另加「疊在頂部島型上」：頂部島型 ＋ 停損 #1～#4、頂部島型 ＋ 主出場 #5～#10／#12（EXIT_RULE "X+topisland"）。
+  輸出到 single_island_exit_official/（用戶：「都是可成交，混合就好也就是疊加都可以，40跟著個不要」）。
+
 執行：python _02_strategy/island_strategy/island_exit_sweep.py [--workers 10] [--limit N] [--out 目錄] [--only 子字串] [--clean]
 """
 import argparse
@@ -37,15 +41,17 @@ SUBDIR = "single_island_exit"
 OPEN_MAX = 0.10          # 未平倉率上限（用戶 2026-11-17）
 
 
-def build_jobs() -> list:
-    """回傳 (hold, stop_rule, exit_rule, replace) 清單。"""
-    jobs = [(h, None, None, False) for h in (10, 20, 40)]
+def build_jobs(official: bool = False) -> list:
+    """回傳 (hold, stop_rule, exit_rule, replace) 清單；official 不跑 40 根、另加疊在頂部島型上的組合。"""
+    jobs = [(h, None, None, False) for h in ((10, 20) if official else (10, 20, 40))]
     for h in (10, 20):
         jobs += [(h, s, None, False) for s in STOP_RULES]
         jobs += [(h, None, x, False) for x in EXIT_RULES]
     rep_main = [x for x in EXIT_RULES if x != "ma10switch"]
     jobs += [(20, s, None, True) for s in STOP_RULES]
     jobs += [(20, s, x, True) for s in (None, *STOP_RULES) for x in rep_main]
+    if official:                       # 頂部島型 ＋ 主出場（頂部島型 ＋ 停損已含在上一行）
+        jobs += [(20, None, f"{x}+topisland", True) for x in rep_main if x != "topisland"]
     return jobs
 
 
@@ -74,12 +80,15 @@ def main() -> int:
     ap.add_argument("--only", default=None, help="只跑 tag 含此子字串的組（冒煙／補跑用）")
     ap.add_argument("--clean", action="store_true",
                     help="只跑島型母體（data_anomaly.island_exclude()），輸出到 single_island_exit_clean/")
+    ap.add_argument("--official", action="store_true",
+                    help="出場篇正式版：只跑可成交、不跑 40 根、加疊在頂部島型上，輸出到 single_island_exit_official/")
     a = ap.parse_args()
-    extra = island_exclude() if a.clean else frozenset()
-    subdir = SUBDIR + ("_clean" if a.clean else "")
-    if a.clean:
+    extra = island_exclude() if (a.clean or a.official) else frozenset()
+    subdir = SUBDIR + ("_official" if a.official else "_clean" if a.clean else "")
+    if extra:
         print(f"島型母體排除 {len(extra)} 檔", flush=True)
-    jobs = [(j, liq, a.limit, a.out, subdir, extra) for j in build_jobs() for liq in (False, True)]
+    liqs = (True,) if a.official else (False, True)
+    jobs = [(j, liq, a.limit, a.out, subdir, extra) for j in build_jobs(a.official) for liq in liqs]
     if a.only:
         jobs = [j for j in jobs if a.only in variant_tag(j[0][0], j[1], j[0][1], j[0][2], j[0][3])]
     print(f"共 {len(jobs)} 組", flush=True)

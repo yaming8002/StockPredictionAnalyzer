@@ -40,6 +40,8 @@
     #12 gapdown    買進後出現向下跳空（當根最高價 < 前一根最低價）
     #13 topisland  出現頂部島型（島內最低價 > 島前一根最高價，且當根最高價 < 島內最低價；k≤10）
   附錄：替換 REPLACE＝True：拿掉持有 HOLD 根，出場只剩 STOP_RULE／EXIT_RULE（#11 依定義需要 HOLD，不適用）。
+  疊在 #13 頂部島型上（用戶 2026-11-28：「混合就好也就是疊加都可以」）：EXIT_RULE 可寫成 "trail15+topisland"，
+    「+」連接的主出場任一成立就賣（先觸發者算）；搭配 REPLACE＝True 即「頂部島型 ＋ 一條主出場」。
   出場原因記在 diag：exit_hold／exit_stop／exit_main（同根多條成立各自都算）＝生效率的分子。
 
 進場優化（註解切換；類別屬性 ENTRY_FILTER，driver 另以 make_exit_variant(entry_filter=...) 產生變體）。
@@ -59,6 +61,8 @@
   前段跌幅（近 60 根最高價＝t−60..t−1 的最高價，跌到島底）：
     #23 drop15       1 − 島底 ÷ 近 60 根最高價 ≥ 15%
     #24 drop25       同上 ≥ 25%
+    #34 drop10       同上 ≥ 10%（用戶 2026-11-28：文章改用 10%／20%，15%／25% 留在內部紀錄）
+    #35 drop20       同上 ≥ 20%
   量能：
     #25 vol_break    判定日量 > 20 日均量（含當日）× 1.5（同雙底 #7）
     #26 vol_shrink   島內均量 < 島前一根往前 20 根的均量
@@ -106,14 +110,14 @@ TIME_STOP_BARS = 5                   # 優化 #4
 TRAIL_DROPS = {"trail5": 0.05, "trail10": 0.10, "trail15": 0.15, "trail20": 0.20}   # 優化 #5～#8
 STOP_RULES = ("lowclose", "islandlow", "gapfill", "time5")
 EXIT_RULES = (*TRAIL_DROPS, "atr", "ma10", "ma10switch", "gapdown", "topisland")
-# 進場優化 #14～#33 的參數
+# 進場優化 #14～#35 的參數
 WK_CROSS_WEEKS = 4                    # 優化 #18：幾週內剛上穿
 PRIOR_LOOKBACK = 60                   # 優化 #23／#24：近幾根的最高價
 VOL_WINDOW, VOL_MULTIPLE = 20, 1.5    # 優化 #25／#26
 RSI_PERIOD, RSI_MAX = 14, 30          # 優化 #31
 KD_K_MAX = 20                         # 優化 #32
 ENTRY_FILTERS = ("wk_up", "wk_down", "wk_above20", "wk_ma20_up", "wk_cross4",
-                 "above200", "below200", "align20", "ma60_120", "drop15", "drop25",
+                 "above200", "below200", "align20", "ma60_120", "drop15", "drop25", "drop10", "drop20",
                  "vol_break", "vol_shrink", "gap1", "gap3", "k1", "k3plus", "rsi30", "kd20", "redk_upper")
 
 
@@ -196,7 +200,7 @@ def weekly_cross_recent(close: pd.Series, weeks: int) -> np.ndarray:
 
 
 def entry_filter_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """進場優化 #14～#33 的判定欄位 f_<名稱>（布林）；需要 island_k／island_top／island_low 已算好。"""
+    """進場優化 #14～#35 的判定欄位 f_<名稱>（布林）；需要 island_k／island_top／island_low 已算好。"""
     close, k = df["close"], df["island_k"].to_numpy()
     wk5, _ = weekly_ma(close, 5)
     wk20, wk20_last = weekly_ma(close, 20)
@@ -224,6 +228,8 @@ def entry_filter_columns(df: pd.DataFrame) -> pd.DataFrame:
         "ma60_120": ma[60] > ma[120],                                         # 優化 #22
         "drop15": drop >= 0.15,                                               # 優化 #23
         "drop25": drop >= 0.25,                                               # 優化 #24
+        "drop10": drop >= 0.10,                                               # 優化 #34
+        "drop20": drop >= 0.20,                                               # 優化 #35
         "vol_break": df["volume"] > vol_ma * VOL_MULTIPLE,                    # 優化 #25
         "vol_shrink": pd.Series(isl_vol < pre_vol, index=df.index),           # 優化 #26
         "gap1": gap >= 0.01,                                                  # 優化 #27
@@ -275,7 +281,11 @@ class ExitState:
         return self.close[j] < self.levels[rule]               # 優化 #1～#3
 
     def main_hit(self, j: int) -> bool:
-        c, rule = self.close[j], self.exit_rule
+        """EXIT_RULE 用「+」連接多條時，任一條成立就算主出場成立。"""
+        return any(self._rule_hit(j, rule) for rule in self.exit_rule.split("+")) if self.exit_rule else False
+
+    def _rule_hit(self, j: int, rule: str) -> bool:
+        c = self.close[j]
         if rule is None or rule == "ma10switch":               # #11 在 build_signals 處理
             return False
         if rule in TRAIL_DROPS:                                # 優化 #5～#8
@@ -329,6 +339,8 @@ class SingleIslandStrategy(VbtSingleStrategy):
     # ENTRY_FILTER = "ma60_120"   # 優化 #22 MA60 > MA120
     # ENTRY_FILTER = "drop15"     # 優化 #23 前段跌幅 ≥ 15%
     # ENTRY_FILTER = "drop25"     # 優化 #24 前段跌幅 ≥ 25%
+    # ENTRY_FILTER = "drop10"     # 優化 #34 前段跌幅 ≥ 10%
+    # ENTRY_FILTER = "drop20"     # 優化 #35 前段跌幅 ≥ 20%
     # ENTRY_FILTER = "vol_break"  # 優化 #25 判定日量 > 20 日均量 × 1.5
     # ENTRY_FILTER = "vol_shrink" # 優化 #26 島內量縮
     # ENTRY_FILTER = "gap1"       # 優化 #27 向上缺口 ≥ 1%
@@ -363,7 +375,7 @@ class SingleIslandStrategy(VbtSingleStrategy):
         df["ma10"] = df["close"].rolling(10).mean()
         df["ma10_break"] = ((df["close"] < df["ma10"])
                             & (df["close"].shift(1) >= df["ma10"].shift(1))).fillna(False)
-        if self.ENTRY_FILTER:                         # 進場優化 #14～#33 用欄位
+        if self.ENTRY_FILTER:                         # 進場優化 #14～#35 用欄位
             df = entry_filter_columns(df)
         return df
 
@@ -372,7 +384,7 @@ class SingleIslandStrategy(VbtSingleStrategy):
         signal = df["island_k"].notna()
         if self.liquidity:
             signal = signal & (df["turnover"] > TURNOVER_MIN)
-        if self.ENTRY_FILTER:                         # 優化 #14～#33
+        if self.ENTRY_FILTER:                         # 優化 #14～#35
             signal = signal & df[f"f_{self.ENTRY_FILTER}"]
         return signal.fillna(False).astype(bool)
 
@@ -453,7 +465,8 @@ class SingleIslandStrategy(VbtSingleStrategy):
 def make_exit_variant(hold: int, liquidity: bool, stop_rule=None, exit_rule=None,
                       replace: bool = False, entry_filter=None) -> SingleIslandStrategy:
     """出場／進場優化變體（與策略檔註解切換同一組設定，不去動本檔的註解狀態）。"""
-    if stop_rule not in (None, *STOP_RULES) or exit_rule not in (None, *EXIT_RULES):
+    exit_parts = exit_rule.split("+") if exit_rule else []
+    if stop_rule not in (None, *STOP_RULES) or any(p not in EXIT_RULES for p in exit_parts)             or ("ma10switch" in exit_parts and len(exit_parts) > 1):
         raise ValueError(f"未知的出場變體 {stop_rule}／{exit_rule}")
     if entry_filter not in (None, *ENTRY_FILTERS):
         raise ValueError(f"未知的進場變體 {entry_filter}")
