@@ -119,7 +119,7 @@ def _closed_trades(e: str, p: int, liq: bool) -> pd.DataFrame:
 def _closes() -> dict:
     """{stock_id: (日期, 收盤)}，全市場只讀一次。"""
     return {sid: (df.index.to_numpy(), df["close"].to_numpy(dtype=float))
-            for sid, df in common.iter_market(columns=["close"])}
+            for sid, df in common.iter_market(columns=["close"], exclude=common.GLITCH)}
 
 
 class PreFixDataMissing(RuntimeError):

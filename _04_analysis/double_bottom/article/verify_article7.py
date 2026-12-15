@@ -6,7 +6,7 @@
 2. 正文主張：每條數字敘述在這裡重算，判斷式必須成立，格式化後的字串必須逐字出現在文章裡。
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article7.py
 """
 import io

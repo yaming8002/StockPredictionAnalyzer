@@ -10,7 +10,7 @@
 文章先找已發佈的 posts/<slug>.md，沒有就找 drafts/<slug>.md。
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article4.py
 """
 import io

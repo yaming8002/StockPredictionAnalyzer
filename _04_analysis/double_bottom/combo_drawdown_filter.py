@@ -49,7 +49,7 @@ OUT_CELLS = DRAWDOWN_CELLS
 def load_closes() -> dict:
     """{stock_id: (日期, 收盤＋尾端 inf)}；尾端 inf 讓 reduceat 的區間終點可以等於序列長度。"""
     return {sid: (df.index.to_numpy(), np.append(df["close"].to_numpy(dtype=float), np.inf))
-            for sid, df in common.iter_market(columns=["close"])}
+            for sid, df in common.iter_market(columns=["close"], exclude=common.GLITCH)}
 
 
 def worst_close_pct(tr: pd.DataFrame, px: dict) -> np.ndarray:

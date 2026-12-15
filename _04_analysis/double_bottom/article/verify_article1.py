@@ -8,7 +8,7 @@
 3. 示意圖的數字（88、92、96.6）用圖檔腳本的同一組假想走勢重算。
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article1.py
 """
 import io

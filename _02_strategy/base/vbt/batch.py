@@ -40,18 +40,19 @@ def _load_prices(parquet_path: str, start=None, end=None) -> pd.DataFrame:
 
 
 def run_folder(strategy, folder: str, start=None, end=None, limit: int = None,
-               exclude=None) -> dict:
+               exclude=common.UNIVERSE) -> dict:
     """
     對資料夾所有 parquet 各自獨立跑同一個 strategy，彙總結果。
 
     回傳 {"per_stock": DataFrame, "aggregate": dict, "trades": DataFrame, "failed": list}。
     單檔失敗（缺欄 / 壞檔 / 區間內無資料）記進 failed、不中斷整批（不靜默吞）。
-    exclude：要跳過的 stock_id 集合（例：價格 glitch 壞資料股，見資料品質掃描）。
+    exclude：要跳過的 stock_id 集合。預設＝common.universe_exclude()（回測母體 2,143 檔，2026-12-04 起）；
+      None／空集合＝不排除；已上線系列要重現舊數字時傳 common.GLITCH。
     """
     files = list_parquet(folder)
     if limit is not None:
         files = files[:limit]
-    exclude = set(exclude or ())
+    exclude = common.resolve_exclude(exclude, folder)
 
     per_stock_rows = []
     all_trades = []

@@ -28,10 +28,67 @@ OHLCV = ("open", "high", "low", "close", "volume")
 DEFAULT_START = "2002-01-01"
 DEFAULT_END = "2025-12-31"
 
-# 價格 glitch 壞資料股（近零價/天價，見 docs data-quality 掃描）排除集：跨策略共用的資料品質口徑，
-# 全市場回測一律事前剔除、與 reference 同口徑。只排那 5 檔確定非物理價的；增資/縮表等合法公司行為
-# 造成的大跳不在此列、不誤殺。各策略檔一律 import 此單一定義，勿另立第二份。
-GLITCH = {"3591.TW", "8039.TW", "8027.TWO", "6283.TW", "3666.TWO"}
+# ── 回測母體（2026-12-04 起所有回測的唯一定義，母體 2,143 檔）──────────────────
+# 用戶 2026-12-04：「只要是回測都是 2,143」。OPS 不套用（新上市股樣本不夠回測，但交易上照常追蹤）。
+# 2026-11-23 股價依證交所／櫃買中心官方資料修過後，排除集只剩下面三類（原本住在 island_strategy/data_anomaly.py，
+# 島型系列先用；12-04 擴大成全回測共用，搬到這裡，data_anomaly 改成引用這裡）。
+# 官方修復後 2002–2025 剩不到 250 列（只限修過的股票；2024–2025 新上市股列數少但資料正常，照常納入）。
+# SPA 是公開 repo 不讀 lab 檔，清單照抄 lab backtest_untestable.csv「資料不足」，lab 改了要同步。
+DATA_INSUFFICIENT = frozenset({
+    "1780.TWO", "2809.TW", "2938.TWO", "3135.TW", "3158.TWO", "3485.TWO", "4166.TWO", "4804.TWO",
+    "5481.TWO", "6028.TWO", "6423.TWO", "6474.TWO", "6498.TWO", "6597.TWO", "6620.TWO", "8291.TWO",
+})
+# 修完仍有單日價格翻倍、未經查證（用戶 2026-11-23：「3666 和 6283 不納入算是異常資訊」）
+DATA_ERROR = {
+    "3666.TWO": "2022-05-05 單日 +100%，不在官方修復清單",
+    "6283.TW": "2016-10-21 單日 +102%，修復後仍在，未查證",
+}
+# 槓桿／反向 ETF：為了讓 OPS 抓得到才放進股價資料夾，不屬於回測母體（與資料品質無關，所以分開列）
+LEVERAGED_ETF = frozenset({"00631L.TW", "00632R.TW"})
+# 2026-12-04 定案母體（2,143）之後才進資料夾的檔：2026-12-09 每日更新新增 9 檔（多為 2025 下半年後上市）。
+# 用戶 2026-12-12 定案：「回測的股票票數量是2143 。不再變動。OPS才允許多更多的即時股票」
+# → 之後 OPS 每日更新再新增的上市股，一律加進這份清單（universe_exclude() 發現母體超過 UNIVERSE_SIZE 會直接報錯提醒）。
+ADDED_AFTER_FREEZE = frozenset({
+    "4585.TW", "6944.TW", "6962.TW", "7717.TWO", "7744.TWO", "7749.TW", "7777.TWO", "7780.TW", "7810.TWO",
+})
+UNIVERSE_SIZE = 2143      # 固定母體檔數（2026-12-04 定案，不再變動）
+
+# 舊口徑（2026-12-04 前）：價格 glitch 壞資料股 5 檔，母體 2,156。已上線 MA／KD／MACD／雙底系列用這份，
+# 不追溯；那些系列的對帳／出表腳本要重現舊數字時顯式傳 exclude=GLITCH。新回測一律用 universe_exclude()。
+# 併入 LEVERAGED_ETF：這兩檔 12-04 才進資料夾，舊系列跑的時候不存在，不併的話舊口徑會變成 2,158 檔、對不回舊數字。
+GLITCH = {"3591.TW", "8039.TW", "8027.TWO", "6283.TW", "3666.TWO"} | LEVERAGED_ETF
+
+# 共用讀檔 exclude 參數的預設值：代表「用 universe_exclude()」。不用 None，因為 None 一直是「不排除」。
+UNIVERSE = object()
+
+
+def universe_exclude(folder: str = None) -> frozenset:
+    """
+    回測母體要排除的股票：DATA_INSUFFICIENT ∪ DATA_ERROR ∪ LEVERAGED_ETF ∪ ADDED_AFTER_FREEZE 裡、資料夾中確實存在的檔。
+    只看檔名，不讀檔內容（排除與否不取決於資料本身），所以不需要快取。
+
+    排除後若剩下的檔數「超過」UNIVERSE_SIZE，代表資料夾又多了新上市股、還沒加進 ADDED_AFTER_FREEZE，
+    直接報錯——母體固定 2,143，不能讓它悄悄變大。只擋「超過」：冒煙測試用的小資料夾檔數本來就少，不能擋。
+    """
+    import glob
+    folder = folder or DATA_DIR
+    present = {os.path.splitext(os.path.basename(p))[0]
+               for p in glob.glob(os.path.join(folder, "*.parquet"))}
+    excluded = frozenset(
+        (DATA_INSUFFICIENT | frozenset(DATA_ERROR) | LEVERAGED_ETF | ADDED_AFTER_FREEZE) & present)
+    remaining = len(present) - len(excluded)
+    if remaining > UNIVERSE_SIZE:
+        raise RuntimeError(
+            f"回測母體算出 {remaining} 檔，超過固定的 {UNIVERSE_SIZE} 檔（資料夾 {folder}）。"
+            "資料夾多了新上市股：請把新增的代號加進 common.ADDED_AFTER_FREEZE。")
+    return excluded
+
+
+def resolve_exclude(exclude, folder: str = None) -> set:
+    """把 exclude 參數轉成集合：UNIVERSE → universe_exclude(folder)；None／空 → 不排除；其他照用。"""
+    if exclude is UNIVERSE:
+        return set(universe_exclude(folder))
+    return set(exclude or ())
 
 # ── 路徑：單一定義，各 driver 一律 import 這裡，不要再寫死本機絕對路徑 ──────────
 # 這是公開 repo，別人 clone 下來要能跑。三個位置都可用環境變數覆寫，沒設就用 repo 內預設：
@@ -48,11 +105,11 @@ DIVIDEND_FILE = (os.environ.get("DIVIDEND_FILE")
 
 
 def iter_market(folder: str = None, columns=None, start=None, end=None,
-                limit: int = None, exclude=GLITCH, min_rows: int = 1):
+                limit: int = None, exclude=UNIVERSE, min_rows: int = 1):
     """
-    逐檔產出 (stock_id, df)，預設排除 GLITCH。KD／MACD／MA 共用的全市場讀檔。
+    逐檔產出 (stock_id, df)，預設排除 universe_exclude()（回測母體 2,143 檔；2026-12-04 前預設是 GLITCH）。KD／MACD／MA 共用的全市場讀檔。
 
-    單股走 `batch.run_folder(exclude=GLITCH)` 已經有共用讀檔；多股這邊原本是各 driver
+    單股走 `batch.run_folder` 已經有共用讀檔；多股這邊原本是各 driver
     各寫一份，排除與否、讀不了的檔要不要記錄都不一致，所以收成這一份。
     要邊讀邊加工（例：算完指標才留下）用這支，記憶體只壓一檔原始資料；
     要整包 dict 用 `load_market`。
@@ -78,7 +135,7 @@ def iter_market(folder: str = None, columns=None, start=None, end=None,
         raise FileNotFoundError(
             f"資料夾裡沒有任何 parquet：{folder}\n"
             "請設環境變數 STOCK_DATA_DIR 指向股價 parquet 全史所在目錄。")
-    exclude = set(exclude or ())
+    exclude = resolve_exclude(exclude, folder)
     failed = []
     n_yield = 0
     for path in paths:
@@ -108,7 +165,7 @@ def iter_market(folder: str = None, columns=None, start=None, end=None,
 
 
 def load_market(folder: str = None, columns=None, start=None, end=None,
-                limit: int = None, exclude=GLITCH, min_rows: int = 1) -> dict:
+                limit: int = None, exclude=UNIVERSE, min_rows: int = 1) -> dict:
     """多股用：讀整個資料夾的 parquet 成 {stock_id: df}。參數與行為同 `iter_market`。"""
     return dict(iter_market(folder, columns=columns, start=start, end=end,
                             limit=limit, exclude=exclude, min_rows=min_rows))

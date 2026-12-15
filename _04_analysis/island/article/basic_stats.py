@@ -14,7 +14,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-CAL_STOCK = os.path.join(os.environ.get("STOCK_DATA_DIR", "F:/stock-analyzer/data/stock_data"), "2330.TW.parquet")
+CAL_STOCK = os.path.join(os.environ.get("STOCK_DATA_DIR", "I:/stock-analyzer/data/stock_data"), "2330.TW.parquet")
 
 
 def load(folder: str, tag: str):

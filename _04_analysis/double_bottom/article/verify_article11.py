@@ -7,7 +7,7 @@
 （回顧〈雙底（一）～（八）〉的段落引用的是那幾篇已核對過的數字，不在這裡重算。）
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article11.py [--print]
 """
 import io

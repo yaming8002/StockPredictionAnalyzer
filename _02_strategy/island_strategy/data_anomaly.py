@@ -9,7 +9,7 @@
   max_gap_days   相鄰兩列的最大日曆天間隔 > 20：整段缺列（全市場 99% 分位數是 13 天＝春節）
   zero_vol_moved volume=0 但收盤 ≠ 前一列收盤的天數 ≥ 20：沒有成交卻有價格變動，資料矛盾（95% 分位數 16）
   max_zero_run   連續 volume=0 的最長列數 > 60：連續約 3 個月以上沒有任何成交（停止買賣、長期停牌一類）
-只在島型系列使用，不動 common.GLITCH（跨策略回測宇宙另議，見 session/_open_mode4.md）。
+（以下 11-17～11-23 為島型系列的歷史脈絡；12-04 起排除集已是全回測共用，見文末。）
 不含「單日價格破表」（mode 1：90 檔單日破表故意保留），例如 3114.TWO 2025-04 一個月 −99% 不在清單內。
 
 2026-11-23 改版（股價資料已依證交所／櫃買中心官方資料修過，見 docs/reference/data_quality_known_issues.md）：
@@ -21,6 +21,9 @@
     2. DATA_ERROR：修完仍有單日價格翻倍、未經查證的 2 檔（用戶 2026-11-23：「3666 和 6283 不納入算是異常資訊」）
   common.GLITCH 另外 3 檔（3591／8039／8027）已換成官方資料、價格正常，島型納入（只在島型系列，不動 common.GLITCH）。
   → 島型母體 2,161 − 16 − 2＝2,143 檔。
+  2026-12-04：資料夾加入 00631L／00632R（給 OPS 用），由 LEVERAGED_ETF 排除，母體仍是 2,143 檔。
+  2026-12-04：用戶定「只要是回測都是 2,143」，三個排除集與 universe_exclude() 搬到 base/vbt/common.py
+    當全回測唯一定義（共用讀檔預設也改用它）；island_exclude() 保留成同義名稱，島型 driver 不必改。
 
 執行（輸出逐檔統計＋是否異常）：
     STOCK_DATA_DIR=... python _02_strategy/island_strategy/data_anomaly.py
@@ -41,14 +44,8 @@ from _02_strategy.base.vbt.common import DEFAULT_START, DEFAULT_END
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "result", "data_anomaly_scan.csv")
 ANOMALY_RULES = {"max_gap_days": 20, "zero_vol_moved": 19, "max_zero_run": 60}   # 統計值 > 門檻＝異常
-# 官方修復後資料不足（模式 3 2026-11-23；SPA 是公開 repo 不讀 lab 檔，清單照抄，lab 改了要同步）
-DATA_INSUFFICIENT = frozenset({
-    "1780.TWO", "2809.TW", "2938.TWO", "3135.TW", "3158.TWO", "3485.TWO", "4166.TWO", "4804.TWO", "5481.TWO", "6028.TWO", "6423.TWO", "6474.TWO", "6498.TWO", "6597.TWO", "6620.TWO", "8291.TWO",
-})
-DATA_ERROR = {
-    "3666.TWO": "2022-05-05 單日 +100%，不在官方修復清單",
-    "6283.TW": "2016-10-21 單日 +102%，修復後仍在，未查證",
-}
+# 母體排除集 2026-12-04 搬到 common（回測母體擴大成全回測共用），這裡沿用同名引用，不另立第二份
+from _02_strategy.base.vbt.common import DATA_INSUFFICIENT, DATA_ERROR, LEVERAGED_ETF  # noqa: E402
 
 
 def longest_run(flags: np.ndarray) -> int:
@@ -87,10 +84,8 @@ def scan(folder: str = None) -> pd.DataFrame:
 
 
 def island_exclude(folder: str = None) -> frozenset:
-    """島型母體要排除的股票（2026-11-23 起的唯一定義）：DATA_INSUFFICIENT ∪ DATA_ERROR。"""
-    df = scan(folder)
-    present = set(df["stock_id"])
-    return frozenset((DATA_INSUFFICIENT | frozenset(DATA_ERROR)) & present)
+    """島型母體要排除的股票＝common.universe_exclude()（2026-12-04 起全回測共用，島型沿用此名）。"""
+    return common.universe_exclude(folder)
 
 
 def anomaly_set(folder: str = None) -> set:
@@ -106,8 +101,10 @@ def main() -> int:
     print(f"{len(df)} 檔，異常 {int(df['abnormal'].sum())} 檔 → {OUT}")
     for c, th in ANOMALY_RULES.items():
         print(f"  {c} > {th}：{int((df[c] > th).sum())} 檔")
-    excl = sorted((DATA_INSUFFICIENT | set(DATA_ERROR)) & set(df["stock_id"]))
-    print(f"島型排除 {len(excl)} 檔（資料不足 {int(df['insufficient'].sum())}＋DATA_ERROR {len(DATA_ERROR)}）"
+    excl = sorted(island_exclude())
+    n_etf = len(LEVERAGED_ETF & set(df["stock_id"]))
+    print(f"島型排除 {len(excl)} 檔（資料不足 {int(df['insufficient'].sum())}＋DATA_ERROR {len(DATA_ERROR)}"
+          f"＋槓桿／反向 ETF {n_etf}）"
           f"→ 母體 {len(df) - len(excl)} 檔")
     return 0
 

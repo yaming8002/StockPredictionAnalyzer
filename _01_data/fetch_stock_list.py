@@ -35,6 +35,11 @@ SOURCES = [
     (5, "興櫃"),    # TPEx 興櫃（無漲跌幅限制）
 ]
 
+# 代號含英文字母、但要納入清單的 ETF（用戶 2026-12-04 指定）：
+# 00631L 元大台灣50正2、00632R 元大台灣50反1。只收這兩檔，不放寬到所有槓桿／反向 ETF。
+# 回測母體另由 island_strategy/data_anomaly.py 排除，避免改變既有回測檔數。
+EXTRA_IDS = {"00631L", "00632R"}
+
 
 def fetch_one(str_mode: int, market_name: str) -> pd.DataFrame:
     """從 ISIN 表抓一個市場別的清單。"""
@@ -59,8 +64,8 @@ def fetch_one(str_mode: int, market_name: str) -> pd.DataFrame:
             continue
         stock_id_raw, name = parts[0].strip(), parts[1].strip()
 
-        # 只保留純數字代號（過濾權證、TDR、特別股等）
-        if not stock_id_raw.replace(" ", "").isdigit():
+        # 只保留純數字代號（過濾權證、TDR、特別股等）；代號帶英文字母的只收 EXTRA_IDS 指定的幾檔
+        if not stock_id_raw.replace(" ", "").isdigit() and stock_id_raw not in EXTRA_IDS:
             continue
         # 過濾分類標題或異常 row（代號過長）
         if len(stock_id_raw) > 6:

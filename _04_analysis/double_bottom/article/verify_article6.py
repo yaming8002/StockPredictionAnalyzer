@@ -9,7 +9,7 @@
 3. 回檔表（加警告的出場）要讀股價 parquet，執行前設 STOCK_DATA_DIR。
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog STOCK_DATA_DIR=F:/stock-analyzer/data/stock_data PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog STOCK_DATA_DIR=I:/stock-analyzer/data/stock_data PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article6.py
 """
 import io

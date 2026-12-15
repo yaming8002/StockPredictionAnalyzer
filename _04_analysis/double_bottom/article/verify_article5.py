@@ -8,7 +8,7 @@
    輔助函式沿用 verify_article2／verify_article4。
 
 執行：
-    BLOG_DIR=F:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
+    BLOG_DIR=I:/stock-analyzer/blog PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \
         python _04_analysis/double_bottom/article/verify_article5.py
 """
 import io

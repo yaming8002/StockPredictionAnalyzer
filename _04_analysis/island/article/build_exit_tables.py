@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-產生〈島型反轉（四）（五）出場的優化（上）（下）〉的表格 HTML（基本版、每條出場規則一張、各篇總表）。
+產生〈島型反轉（四）停損出場〉〈島型反轉（五）停利出場〉的表格 HTML（基本版、每條出場規則一張、各篇總表）。
 
 做法（用戶 2026-11-28）：
   「都是可成交，混合就好也就是疊加都可以，40跟著個不要」；
@@ -10,7 +10,11 @@
   → 每條規則一張表，最多三列：規則單獨當出場（替換）／持有 20 根＋規則／頂部島型＋規則，先觸發者算；只用可成交格。
     #11 站上 MA10 後跌破出 依定義需要持有 N 根、#13 頂部島型 單獨就是基本版 → 這兩條只有持有 20 根那列。
     底色：持有 20 根列跟持有 20 根基本版比、頂部島型列跟頂部島型基本版比；單獨那列不屬於任何基本版，不上色。
-    停損＋移動停利的替換組合放不進三列結構，只留在 reference（2026-11-28_island_exit_official.md）。
+    停損＋移動停利的替換組合放不進三列結構，另成〈島型反轉（六）〉（build_exit_combo_tables.py）。
+  2026-12-06 依主軸重分（用戶：「停損相關的 > 要確認是否有降低虧損；停利相關的 > 要確認是否有提升獲利」）：
+    （四）只收停損 #1～#4，且不放「只用這條」列——只用停損時賺錢的部位沒有出場、只賣得掉虧損的部位，
+    期末未平倉 9%～71%，回答不了「虧損有沒有變小」（數字留在 reference，正文一句交代）；
+    （五）收移動停利、均線，加上向下跳空、頂部島型（轉弱訊號出場，用戶同意歸停利）。
 
 資料來源＝exit_stats.stats()（island_exit_sweep.py --official 的逐筆交易，exact_stats 精確值、一次 half-up）。
 位數與底色規則同 build_entry_tables（共用 fmt／cell_class）。
@@ -27,13 +31,35 @@ if _root not in sys.path:
 
 import pandas as pd  # noqa: E402
 
-from _04_analysis.island.article.build_entry_tables import HEAD, NOTE, cell_class, fmt, half_up, span  # noqa: E402
+from _04_analysis.island.article.build_entry_tables import HEAD, NOTE, PAINT, fmt, half_up, nd_of, span  # noqa: E402
 from _04_analysis.island.article.exit_stats import COLS, NAMES, stats  # noqa: E402
 
+# 2026-12-08 用戶：停損篇看的就是虧損有沒有變小，虧損平均%要上底色（「方案2」「就從這份文件開始」）。
+# 從（四）起出場篇六欄上色，虧損平均%變淺（數值較大、較接近 0）＝粉紅；（一）～（三）已上線不追溯。
+EXIT_PAINT = PAINT + ("虧損平均%",)
+EXIT_NOTE = NOTE.replace("勝率%、獲利平均%、中位數%、期望值、獲利因子 五欄",
+                         "勝率%、獲利平均%、虧損平均%、中位數%、期望值、獲利因子 六欄")
+
+
+def cell_class(col: str, v, b) -> str:
+    """跟比較對象比：數值較大＝up（虧損平均%是負數，較大＝虧得較少）。"""
+    if col not in EXIT_PAINT:
+        return ""
+    a, bb = half_up(v, nd_of(col)), half_up(b, nd_of(col))
+    return "up" if a > bb else ("down" if a < bb else "")
+
 SLUGS = {4: "island-reversal-exit", 5: "island-reversal-exit-2"}
-# 兩篇各放哪些規則：（四）停損與跳空類（跟島型本身的價位、缺口有關），（五）移動停利與均線
-ARTICLE_RULES = {4: ("lowclose", "islandlow", "gapfill", "time5", "gapdown", "topisland"),
-                 5: ("trail5", "trail10", "trail15", "trail20", "atr", "ma10", "ma10switch")}
+# 兩篇各放哪些規則：（四）停損，（五）停利（移動停利、均線、轉弱訊號）
+ARTICLE_RULES = {4: ("lowclose", "islandlow", "gapfill", "time5"),
+                 5: ("trail5", "trail10", "trail15", "trail20", "atr", "ma10", "gapdown")}
+# 2026-12-08 用戶「有沒有多於無效的測試」→（五）拿掉三處（逐筆比對：同檔同買同賣日的交易佔比）：
+#   #13 頂部島型疊在持有 20 根上：基本版就是頂部島型，用戶「這個完全與 出現頂部島型 有像似的概念沒有意義」；
+#   #11 站上 MA10 後跌破出：生效率 99%，跟持有 20 根＋跌破 MA10 有 82% 交易完全相同，且頂部島型沒有時間上限可改；
+#   頂部島型＋#12 向下跳空：跟只用向下跳空 100% 相同（頂部島型的第二個缺口本身就是向下跳空）→ 見 groups_of。
+# 回測仍照跑（island_exit_sweep.py 不動），數字留在 reference。
+SAME_AS_ALONE_ON_TOP = ("gapdown",)   # 疊在頂部島型上＝只用這條，不另列
+# 不放「只用這條」列的篇（停損單獨當出場只賣得掉虧損的部位，見上方說明）
+NO_ALONE_ARTICLES = (4,)
 STOPS = ("lowclose", "islandlow", "gapfill", "time5")
 BASES = (("持有 20 根", "持有 20 根"), ("頂部島型", "出現頂部島型"))
 ALONE = "附錄：替換"            # exit_stats 的組名：拿掉持有 N 根、只剩這條規則
@@ -64,9 +90,14 @@ def has_alone(rule: str) -> bool:
     return rule not in ("ma10switch", "topisland")
 
 
+def show_alone(rule: str, art: int) -> bool:
+    """這篇的表要不要放「只用這條」列。"""
+    return has_alone(rule) and art not in NO_ALONE_ARTICLES
+
+
 def groups_of(rule: str) -> tuple:
     """這條規則疊在哪些基本出場上。"""
-    return BASES if has_alone(rule) else BASES[:1]
+    return BASES if has_alone(rule) and rule not in SAME_AS_ALONE_ON_TOP else BASES[:1]
 
 
 def base_table(df) -> str:
@@ -77,31 +108,34 @@ def base_table(df) -> str:
     return "\n".join(out)
 
 
-def rule_table(df, rule: str) -> str:
+def rule_table(df, rule: str, art: int) -> str:
     """一條規則一張表：單獨（不上色）／持有 20 根＋（跟持有 20 根比）／頂部島型＋（跟頂部島型比）。"""
     out = ['<div class="table-wrap"><table class="bt-table">', HEAD, "<tbody>"]
-    if has_alone(rule):
+    if show_alone(rule, art):
         out.append(f"<tr><td>只用<br>{short(rule)}</td>{tds(row(df, ALONE, NAMES[rule]))}</tr>")
     for group, name in groups_of(rule):
         r, b = row(df, group, "＋ " + NAMES[rule]), row(df, group, "基準")
         out.append(f"<tr><td>{name}<br>＋ {short(rule)}</td>{tds(r, b)}</tr>")
     out.append("</tbody></table></div>")
-    out.append(NOTE)
+    out.append(EXIT_NOTE)
     return "\n".join(out)
 
 
-def summary_table(df, rules) -> str:
-    """總表：各規則單獨／疊持有 20 根／疊頂部島型的獲利因子＋頂部島型那組的日化PF＋比基本版高的個數＋生效率（不上色）。"""
-    head = ("<thead><tr><th>出場規則</th><th>只用<br>這條</th><th>持有<br>20 根＋</th><th>頂部<br>島型＋</th>"
+def summary_table(df, rules, art: int) -> str:
+    """總表：各規則單獨／疊持有 20 根／疊頂部島型的獲利因子＋頂部島型那組的日化PF＋比基本版高的個數＋生效率（不上色）。
+    不放「只用這條」列的篇（NO_ALONE_ARTICLES），總表也不放那一欄。"""
+    alone = art not in NO_ALONE_ARTICLES
+    head = ("<thead><tr><th>出場規則</th>" + ("<th>只用<br>這條</th>" if alone else "")
+            + "<th>持有<br>20 根＋</th><th>頂部<br>島型＋</th>"
             "<th>頂部島型＋<br>日化PF</th><th>比基本版高</th><th>生效率%</th></tr></thead>")
     out = ['<div class="table-wrap"><table class="bt-table">', head, "<tbody>"]
     pf = "獲利因子(PF)"
-    cells = ["—"] + [fmt(pf, row(df, g, "基準")[pf]) for g, _ in BASES] + \
+    cells = (["—"] if alone else []) + [fmt(pf,row(df, g, "基準")[pf]) for g, _ in BASES] + \
         [fmt("日化PF", row(df, "頂部島型", "基準")["日化PF"])]
     out.append(f"<tr><td><b>基本版</b></td>{''.join(f'<td>{x}</td>' for x in cells)}<td>—</td><td>—</td></tr>")
     for rule in rules:
         groups = [g for g, _ in groups_of(rule)]
-        cells = [fmt(pf, row(df, ALONE, NAMES[rule])[pf]) if has_alone(rule) else "—"]
+        cells = ([fmt(pf, row(df, ALONE, NAMES[rule])[pf]) if has_alone(rule) else "—"] if alone else [])
         ups, effs = 0, []
         for g, _ in BASES:
             if g not in groups:
@@ -122,8 +156,8 @@ def summary_table(df, rules) -> str:
 
 
 def render(df, art: int) -> dict:
-    out = {"base": base_table(df), "summary": summary_table(df, ARTICLE_RULES[art])}
-    out.update({r: rule_table(df, r) for r in ARTICLE_RULES[art]})
+    out = {"base": base_table(df), "summary": summary_table(df, ARTICLE_RULES[art], art)}
+    out.update({r: rule_table(df, r, art) for r in ARTICLE_RULES[art]})
     return out
 
 
